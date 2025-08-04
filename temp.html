@@ -1,0 +1,199 @@
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+    <meta charset="UTF-8">
+    <title>Weather Lookup</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <style>
+        :root{
+        --bg: linear-gradient(to bottom, #87CEEB, #f0f8ff);
+        --card: rgba(255,255,255,0.9); --fw: 600;
+        --text: #333; --shadow: rgba(0,0,0,0.1) 0 0 10px;
+        }
+        *, *::before, *::after { box-sizing: border-box; }
+        body { margin:0; font-family:system-ui, sans-serif;
+        display:flex; flex-direction:column; align-items:center;
+        background: var(--bg); color: var(--text); min-height:100vh;
+        }
+        main {
+        background: var(--card); padding:1.5em; margin:2em;
+        border-radius:8px; width:90%; max-width:400px;
+        box-shadow: var(--shadow); text-align:center;
+        }
+        h1 { margin-bottom:0.5em; }
+        #status { color:#555; margin-bottom:1em; }
+        form { margin-top:0.5em; }
+        input[type="text"] {
+        width:70%; padding:0.5em; font-size:1em;
+        }
+        button { padding:0.5em 1em; font-size:1em; margin-left:0.5em; cursor:pointer;
+        font-weight: var(--fw);
+        }
+        #weather { display:none; margin-top:1em; line-height:1.4; }
+        .row { display:flex; justify-content:space-between; margin:0.2em 0; }
+        @media (max-width:400px) {
+        .row { flex-direction:column; align-items:center; }
+        }
+    </style>
+    </head>
+    <body>
+    <main>
+        <h1>Check Weather</h1>
+        <div id="status">Determining location…</div>
+        <form id="city-form">
+        <input id="city-input" type="text" placeholder="Enter city (e.g. Tokyo)" required>
+        <button type="submit">Search</button>
+        </form>
+        <section id="weather">
+        <h2 id="loc"></h2>
+        <div id="time"></div>
+        <div id="description" style="font-size:1.2em; margin-top:0.5em;"></div>
+        <div class="row"><strong>Temp:</strong> <span id="temp"></span></div>
+        <div class="row"><strong>Wind:</strong> <span id="wind"></span></div>
+        <div class="row"><strong>Precip:</strong> <span id="precip"></span></div>
+        </section>
+        <button id="unit-toggle" style="margin-top:1em;">Switch to °F / mph</button>
+    </main>
+
+    <script>
+        const QC = { metric:true };
+        const elements = {
+        status: document.getElementById("status"),
+        form: document.getElementById("city-form"),
+        cityInput: document.getElementById("city-input"),
+        weather: document.getElementById("weather"),
+        loc: document.getElementById("loc"),
+        time: document.getElementById("time"),
+        desc: document.getElementById("description"),
+        temp: document.getElementById("temp"),
+        wind: document.getElementById("wind"),
+        precip: document.getElementById("precip"),
+        toggle: document.getElementById("unit-toggle")
+        };
+
+        function showStatus(msg) { elements.status.textContent = msg; }
+        
+        function degToCompass(d) {
+        const arr = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+        return arr[Math.floor((d/22.5)+0.5)%16];
+        }
+        
+        function codeToDesc(code) {
+        const map = {
+            0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
+            45: "Fog",48:"Depositing rime fog",51:"Light drizzle",53:"Moderate drizzle",
+            55:"Heavy drizzle",56:"Freezing drizzle",57:"Heavy freezing drizzle",
+            61:"Slight rain",63:"Moderate rain",65:"Heavy rain",
+            66:"Freezing rain",67:"Heavy freezing rain",71:"Slight snow fall",
+            73:"Moderate snow fall",75:"Heavy snow fall",77:"Snow grains",
+            80:"Slight rain showers",81:"Moderate rain showers",82:"Violent rain showers",
+            85:"Slight snow showers",86:"Heavy snow showers",95:"Thunderstorm",
+            96:"Thunderstorm w/ slight hail",99:"Thunderstorm w/ heavy hail"
+        };
+        return map[code] || "Weather code " + code;
+        }
+
+        function showWeather(locLabel, data) {
+        console.log('Received weather data:', data);
+        elements.loc.textContent = locLabel;
+        elements.time.textContent = (new Date()).toLocaleString();
+        const desc = codeToDesc(data.current.weather_code);
+        elements.desc.textContent = desc;
+        const temp = data.current.temperature_2m;
+        elements.temp.textContent = `${temp.toFixed(1)}° ${QC.metric?"C":"F"}`;
+        const windSpeed = data.current.wind_speed_10m;
+        const windDir = data.current.wind_direction_10m;
+        elements.wind.textContent = `${windSpeed.toFixed(1)} ${QC.metric?"km/h":"mph"} (${degToCompass(windDir)})`;
+        const precip = data.current.precipitation || 0;
+        elements.precip.textContent = `${precip.toFixed(1)} ${QC.metric?"mm":"in"}`;
+        elements.weather.style.display = "block";
+        elements.status.textContent = "";
+        }
+
+        async function fetchWeather(lat, lon, label="Your location") {
+        showStatus("Fetching weather …");
+        const tempUnit = QC.metric ? "celsius" : "fahrenheit";
+        const windUnit = QC.metric ? "kmh" : "mph";
+        const url = new URL("https://api.open-meteo.com/v1/forecast");
+        url.searchParams.set("latitude", lat);
+        url.searchParams.set("longitude", lon);
+        url.searchParams.set("temperature_unit", tempUnit);
+        url.searchParams.set("wind_speed_unit", windUnit);
+        url.searchParams.set("precipitation_unit", QC.metric ? "mm" : "inch");
+        url.searchParams.set("current", "temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,precipitation");
+        url.searchParams.set("timezone", Intl.DateTimeFormat().resolvedOptions().timeZone);
+        
+        try {
+            const resp = await fetch(url);
+            if (!resp.ok) throw new Error(resp.status);
+            const json = await resp.json();
+            console.log('API Response:', json);
+            if (!json.current) throw new Error("No data");
+            showWeather(label, json);
+        } catch(err) {
+            console.error('Weather fetch error:', err);
+            showStatus("Weather fetch failed: " + err.message);
+            elements.form.style.display = "block";
+        }
+        }
+
+        async function geocodeCity(city) {
+        showStatus(`Searching for "${city}" …`);
+        const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1`;
+        try {
+            const resp = await fetch(url);
+            if (!resp.ok) throw new Error(resp.status);
+            const data = await resp.json();
+            if (!data.results?.length) throw new Error("City not found");
+            const { latitude, longitude, name, country } = data.results[0];
+            return { lat: latitude, lon: longitude, label: `${name}, ${country}` };
+        } catch(err) {
+            console.error('Geocoding error:', err);
+            throw err;
+        }
+        }
+
+        elements.form.addEventListener("submit", async e => {
+        e.preventDefault();
+        const city = elements.cityInput.value.trim();
+        if (!city) return;
+        try {
+            const { lat, lon, label } = await geocodeCity(city);
+            await fetchWeather(lat, lon, label);
+        } catch(err) {
+            showStatus("Search failed: " + err.message);
+        }
+        });
+
+        elements.toggle.addEventListener("click", () => {
+        QC.metric = !QC.metric;
+        const btntxt = QC.metric ? "Switch to °F / mph" : "Switch to °C / km/h";
+        elements.toggle.textContent = btntxt;
+        if (elements.weather.style.display === "block") {
+            const label = elements.loc.textContent;
+            const [lat, lon] = window.lastCoords || [];
+            if (lat != null) fetchWeather(lat, lon, label);
+        }
+        });
+
+        window.addEventListener("load", () => {
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(pos => {
+            const { latitude, longitude } = pos.coords;
+            window.lastCoords = [latitude, longitude];
+            fetchWeather(latitude, longitude, "Your location").catch(err => {
+                showStatus(err.message);
+                elements.form.style.display = "block";
+            });
+            }, err => {
+            showStatus("Location denied or unavailable.");
+            elements.form.style.display = "block";
+            }, { timeout:10000 });
+        } else {
+            showStatus("Geolocation not supported.");
+            elements.form.style.display = "block";
+        }
+        });
+    </script>
+    </body>
+    </html>
